@@ -777,22 +777,40 @@ function evalCubic(p0: Vector, p1: Vector, p2: Vector, p3: Vector, t: number): V
   )
 }
 
+function clipToTopEnvelope(poly: Pt2[], topPts: Pt2[]): Pt2[] {
+  if (poly.length < 3) return []
+  const uLo = Math.min(...poly.map(p => p[0])) - 1.5
+  const uHi = Math.max(...poly.map(p => p[0])) + 1.5
+  let cur = poly
+  for (let k = 0; k < topPts.length - 1 && cur.length >= 3; k++) {
+    const a = topPts[k]
+    const b = topPts[k + 1]
+    if (b[0] < uLo || a[0] > uHi) continue
+    const ex = b[0] - a[0]
+    const ey = b[1] - a[1]
+    const len = Math.hypot(ex, ey)
+    if (len < 1e-6) continue
+    const nx = -ey / len
+    const ny = ex / len
+    cur = clipHalfPlane(cur, nx, ny, nx * a[0] + ny * a[1])
+  }
+  return cleanConvexPoly(cur, 0.35)
+}
+
 /**
- * Carve organic Voronoi exoskeleton cutouts into the curved vertical outer walls of the main body.
- * Automatically preserves continuous solid top & bottom rails, M3 screw insert pillars,
- * USB-C connector zones, low front edges, and tight concave corners.
+ * Carve support-free cutouts ('louvers', 'truss', 'arches', 'slots', or 'voronoi') into the
+ * curved vertical outer walls of the main body.
+ * Automatically preserves continuous solid top & bottom rails, sharp corner pillars,
+ * M3 screw insert pillars, USB-C connector zones, low front edges, and tight concave corners.
  */
 export function processWalls(c: Cuttleform, geo: Geometry, wallsSolid: Solid): Solid {
   const opt = c.wallCutout
-  if (!opt || opt.type !== 'voronoi') return wallsSolid
+  if (!opt) return wallsSolid
   if (c.shell.type === 'stilts') return wallsSolid
 
-  const cellSize = opt.cellSize ?? 11.5
-  const ribWidth = opt.ribWidth ?? 2.4
-  const topRail = opt.topRail ?? 1.5
-  const bottomRail = opt.bottomRail ?? 2.6
-  const filletRadius = opt.filletRadius ?? 2.6
-  const rng = mulberry32(opt.seed ?? 7)
+  const style = opt.type
+  const topRail = opt.topRail ?? 1.6
+  const bottomRail = opt.bottomRail ?? 2.8
 
   const wallPts = geo.allWallCriticalPoints()
   const n = wallPts.length
@@ -864,7 +882,6 @@ export function processWalls(c: Cuttleform, geo: Geometry, wallsSolid: Solid): S
 
     let out = cur.po.clone().sub(cur.pi)
     out.addScaledVector(up, -out.dot(up))
-    // Make strictly orthogonal to tangent in the horizontal plane
     out.addScaledVector(tan, -out.dot(tan))
     if (out.lengthSq() < 1e-10) {
       out = new Vector().crossVectors(tan, up).normalize()
@@ -875,16 +892,14 @@ export function processWalls(c: Cuttleform, geo: Geometry, wallsSolid: Solid): S
     let safe = (cur.hMo - topRail - bottomRail) >= 5.2
     if (safe) {
       for (const sc of screws) {
-        const d = Math.hypot(pm.x - sc.x, pm.y - sc.y)
-        if (d < 7.2) {
+        if (Math.hypot(pm.x - sc.x, pm.y - sc.y) < 7.2) {
           safe = false
           break
         }
       }
     }
-    if (safe && conn) {
-      const d = Math.hypot(pm.x - conn.x, pm.y - conn.y)
-      if (d < 11.5) safe = false
+    if (safe && conn && Math.hypot(pm.x - conn.x, pm.y - conn.y) < 11.5) {
+      safe = false
     }
 
     samples.push({ s: sAccum, po: cur.po, pi: cur.pi, pm, tangent: tan, normal: out, hMo: cur.hMo, safe })
@@ -892,7 +907,17 @@ export function processWalls(c: Cuttleform, geo: Geometry, wallsSolid: Solid): S
 
   const totalPerim = sAccum + rawSamples[0].po.distanceTo(rawSamples[m - 1].po)
 
-  // Protect tight concave folds where opposite walls come within 12 mm of each other
+  // Protect sharp corners (>~28 deg turn over ~6 mm) so every corner keeps a clean structural pillar
+  for (let i = 0; i < m; i++) {
+    if (!samples[i].safe) continue
+    const tPrev = samples[(i - 2 + m) % m].tangent
+    const tNext = samples[(i + 2) % m].tangent
+    if (tPrev.dot(tNext) < 0.88) {
+      samples[i].safe = false
+    }
+  }
+
+  // Protect tight concave folds where opposite walls come within 12.5 mm of each other
   for (let i = 0; i < m; i++) {
     if (!samples[i].safe) continue
     const si = samples[i].s
@@ -900,8 +925,7 @@ export function processWalls(c: Cuttleform, geo: Geometry, wallsSolid: Solid): S
     for (let j = 0; j < m; j += 2) {
       const ds = Math.min(Math.abs(samples[j].s - si), totalPerim - Math.abs(samples[j].s - si))
       if (ds < 26) continue
-      const dist = Math.hypot(pi.x - samples[j].pm.x, pi.y - samples[j].pm.y)
-      if (dist < 12.5) {
+      if (Math.hypot(pi.x - samples[j].pm.x, pi.y - samples[j].pm.y) < 12.5) {
         samples[i].safe = false
         break
       }
@@ -934,7 +958,6 @@ export function processWalls(c: Cuttleform, geo: Geometry, wallsSolid: Solid): S
   }
   if (curBay.length > 0) bays.push(curBay)
 
-  // Helper to interpolate a WallSample at arc-length `u` inside a bay
   const sampleAtS = (bay: WallSample[], u: number): WallSample => {
     let lo = 0, hi = bay.length - 1
     while (lo < hi - 1) {
@@ -957,192 +980,244 @@ export function processWalls(c: Cuttleform, geo: Geometry, wallsSolid: Solid): S
     }
   }
 
-  // 4. Generate organic multi-scale Voronoi skeleton cells in each safe bay and cut through `wallsSolid`
-  const punchInside = Math.max(3.5, c.wallThickness * 1.35)
-  const punchDepth = punchInside + Math.max(4.5, c.wallThickness * 1.8)
-
+  // 4. Cut cells in each safe bay according to the selected style
+  const punchInside = Math.max(4.0, c.wallThickness * 1.4)
+  const punchDepth = punchInside + Math.max(5.5, c.wallThickness * 1.9)
   let result = wallsSolid
+
+  const applyCell = (bay: WallSample[], cell: Pt2[], filletR: number, minArea = 14, minInrad = 1.35) => {
+    const clean = cleanConvexPoly(cell, 0.35)
+    if (clean.length < 3) return
+    const { area, centroid } = polyAreaAndCentroid(clean)
+    if (area < minArea || minInradius(clean) < minInrad) return
+
+    const uc = centroid[0]
+    const smp = sampleAtS(bay, uc)
+    if (screws.some(sc => Math.hypot(smp.pm.x - sc.x, smp.pm.y - sc.y) < 7.0)) return
+    if (conn && Math.hypot(smp.pm.x - conn.x, smp.pm.y - conn.y) < 11.2) return
+
+    const uSpan = Math.max(...clean.map(p => p[0])) - Math.min(...clean.map(p => p[0]))
+    const extraIn = uSpan > 18 ? 1.5 : 0
+    const zDir = smp.normal
+    const xDir = new Vector().crossVectors(up, zDir).normalize()
+    const sign = xDir.dot(smp.tangent) >= 0 ? 1 : -1
+
+    const localPoly = cleanConvexPoly(
+      clean.map(([u, v]) => [(u - uc) * sign, v] as Pt2),
+      0.35,
+    )
+    const solid = roundedOrganicCellSolid(localPoly, filletR, punchDepth + extraIn)
+    if (!solid) return
+
+    const origin = smp.pm
+      .clone()
+      .addScaledVector(up, bottomZ - smp.pm.dot(up))
+      .addScaledVector(zDir, -(punchInside + extraIn * 0.5))
+    const trsf = new Trsf().coordSystemChange(origin, xDir, zDir)
+
+    try {
+      result = result.cut(trsf.transform(solid)) as Solid
+    } catch (e) {
+      console.warn('Skipping wall cutout cell:', e)
+    }
+  }
+
+  const rng = mulberry32(opt.seed ?? 7)
+
   for (const bay of bays) {
     if (bay.length < 4) continue
-    const sStart = bay[0].s
-    const sEnd = bay[bay.length - 1].s
-    const bayLen = sEnd - sStart
-    if (bayLen < 9.0) continue
+    const uMin = bay[0].s + 1.4
+    const uMax = bay[bay.length - 1].s - 1.4
+    const bayLen = uMax - uMin
+    if (bayLen < 8.0) continue
 
     const usableTop = (u: number) => sampleAtS(bay, u).hMo - topRail
-    const uMin = sStart + 1.2
-    const uMax = sEnd - 1.2
-    if (uMax - uMin < 6.5) continue
-
-    const avgH = bay.reduce((acc, x) => acc + (x.hMo - topRail - bottomRail), 0) / bay.length
-    const nRows = avgH >= 14.0 ? 2 : 1
-    const cols = Math.max(1, Math.round((uMax - uMin) / cellSize))
-    const du = (uMax - uMin) / cols
-
-    // True 60° staggered hex/triangular Voronoi seeding so ribs form 120° diagonal organic trusses
-    // instead of rectilinear boxes (stronger visually AND prints cleaner without supports!).
-    let seeds: Pt2[] = []
-    if (nRows === 2) {
-      // Bottom row: `cols` seeds at (col + 0.5) * du
-      for (let col = 0; col < cols; col++) {
-        const u = Math.max(uMin + 2.0, Math.min(uMax - 2.0, uMin + (col + 0.5) * du + (rng() - 0.5) * du * 0.34))
-        const hTop = usableTop(u)
-        const hSpan = hTop - bottomRail
-        if (hSpan < 4.5) continue
-        const frac = 0.27 + (rng() - 0.5) * 0.14
-        seeds.push([u, Math.max(bottomRail + 1.8, Math.min(hTop - 1.8, bottomRail + frac * hSpan))])
-      }
-      // Top row: half-step staggered (`cols + 1` seeds at col * du, tucked inward at ends)
-      for (let col = 0; col <= cols; col++) {
-        const rawU = col === 0
-          ? uMin + Math.min(3.0, du * 0.22)
-          : col === cols
-          ? uMax - Math.min(3.0, du * 0.22)
-          : uMin + col * du
-        const u = Math.max(uMin + 1.8, Math.min(uMax - 1.8, rawU + (rng() - 0.5) * du * 0.28))
-        const hTop = usableTop(u)
-        const hSpan = hTop - bottomRail
-        if (hSpan < 4.5) continue
-        const frac = 0.74 + (rng() - 0.5) * 0.14
-        seeds.push([u, Math.max(bottomRail + 1.8, Math.min(hTop - 1.8, bottomRail + frac * hSpan))])
-      }
-    } else {
-      // Single-band zigzag (alternating high/low organic Voronoi cells -> bold diagonal ribs!)
-      for (let col = 0; col < cols; col++) {
-        const u = Math.max(uMin + 1.8, Math.min(uMax - 1.8, uMin + (col + 0.5) * du + (rng() - 0.5) * du * 0.32))
-        const hTop = usableTop(u)
-        const hSpan = hTop - bottomRail
-        if (hSpan < 4.5) continue
-        const frac = (col % 2 === 0 ? 0.34 : 0.66) + (rng() - 0.5) * 0.1
-        seeds.push([u, Math.max(bottomRail + 1.8, Math.min(hTop - 1.8, bottomRail + frac * hSpan))])
-      }
-      // Tucked corner accent cells between zigzag peaks for the multi-scale Voronoi look
-      if (avgH >= 9.5 && cols >= 2) {
-        for (let col = 0; col < cols - 1; col++) {
-          const u = uMin + (col + 1.0) * du + (rng() - 0.5) * du * 0.18
-          const hTop = usableTop(u)
-          const hSpan = hTop - bottomRail
-          if (hSpan < 8.5) continue
-          const nearTop = col % 2 === 0
-          const v = nearTop ? hTop - hSpan * 0.2 : bottomRail + hSpan * 0.2
-          seeds.push([u, v])
-        }
-      }
-    }
-    if (seeds.length === 0) continue
-
-    // Sample top envelope every ~3 mm so curved top rail stays smooth
     const topPts: Pt2[] = []
-    const topSteps = Math.max(3, Math.ceil((uMax - uMin) / 3.0))
+    const topSteps = Math.max(4, Math.ceil(bayLen / 3.0))
     for (let k = 0; k <= topSteps; k++) {
-      const u = uMin + (k / topSteps) * (uMax - uMin)
+      const u = uMin + (k / topSteps) * bayLen
       topPts.push([u, usableTop(u)])
     }
+    const avgH = topPts.reduce((acc, p) => acc + (p[1] - bottomRail), 0) / topPts.length
+    const hMax = Math.max(...topPts.map(p => p[1])) + 2
 
-    const computeWallCell = (idx: number, pts: Pt2[], applyInset: boolean): Pt2[] => {
-      const [su, sv] = pts[idx]
-      const hMax = Math.max(...topPts.map(p => p[1])) + 2
-      let poly: Pt2[] = [
-        [uMin, bottomRail],
-        [uMax, bottomRail],
-        [uMax, hMax],
-        [uMin, hMax],
-      ]
+    if (style === 'louvers') {
+      const slotW = opt.slotWidth ?? 4.2
+      const ribW = opt.ribWidth ?? 3.2
+      const pitch = slotW + ribW
+      const angleRad = ((opt.angle ?? 45) * Math.PI) / 180
+      const dx = Math.cos(angleRad)
+      const dy = Math.sin(angleRad)
+      const nx = -dy
+      const ny = dx
+      const filletR = opt.filletRadius ?? slotW * 0.48
 
-      // Clip against neighbor Voronoi bisectors
-      for (let j = 0; j < pts.length; j++) {
-        if (j === idx) continue
-        const [ou, ov] = pts[j]
-        const dx = ou - su
-        const dy = ov - sv
-        const dist = Math.hypot(dx, dy)
-        if (dist < 1e-4) continue
-        const nx = dx / dist
-        const ny = dy / dist
-        const mu = (su + ou) * 0.5
-        const mv = (sv + ov) * 0.5
-        const d = nx * mu + ny * mv - (applyInset ? ribWidth * 0.5 : 0)
-        poly = clipHalfPlane(poly, nx, ny, d)
-        if (poly.length < 3) return []
-      }
+      const corners: Pt2[] = [[uMin, bottomRail], [uMax, bottomRail], [uMax, hMax], [uMin, hMax]]
+      const projs = corners.map(([u, v]) => nx * u + ny * v)
+      const pMin = Math.min(...projs)
+      const pMax = Math.max(...projs)
 
-      // Clip against the curved top rail envelope
-      for (let k = 0; k < topPts.length - 1; k++) {
-        const a = topPts[k]
-        const b = topPts[k + 1]
-        if (b[0] < su - cellSize * 1.4 || a[0] > su + cellSize * 1.4) continue
-        const ex = b[0] - a[0]
-        const ey = b[1] - a[1]
-        const len = Math.hypot(ex, ey)
-        if (len < 1e-6) continue
-        // Upward normal for left-to-right edge (ex > 0) is (-ey, ex) / len
-        const nx = -ey / len
-        const ny = ex / len
-        const d = nx * a[0] + ny * a[1]
-        poly = clipHalfPlane(poly, nx, ny, d)
-        if (poly.length < 3) return []
-      }
-
-      return cleanConvexPoly(poly, 0.3)
-    }
-
-    // 1 damped Lloyd pass preserves diagonal 120° organic asymmetry without snapping to a square grid
-    const relaxed: Pt2[] = []
-    for (let i = 0; i < seeds.length; i++) {
-      const cell = computeWallCell(i, seeds, false)
-      const { area, centroid } = polyAreaAndCentroid(cell)
-      const cand: Pt2 = [
-        seeds[i][0] + 0.55 * (centroid[0] - seeds[i][0]),
-        seeds[i][1] + 0.55 * (centroid[1] - seeds[i][1]),
-      ]
-      if (area > 12 && cand[0] > uMin + 0.8 && cand[0] < uMax - 0.8) {
-        const hTop = usableTop(cand[0])
-        if (cand[1] > bottomRail + 0.8 && cand[1] < hTop - 0.8) {
-          relaxed.push(cand)
-          continue
+      for (let p = pMin + pitch * 0.5; p <= pMax - pitch * 0.5; p += pitch) {
+        let cell: Pt2[] = [[uMin, bottomRail], [uMax, bottomRail], [uMax, hMax], [uMin, hMax]]
+        cell = clipHalfPlane(cell, nx, ny, p + slotW * 0.5)
+        cell = clipHalfPlane(cell, -nx, -ny, -(p - slotW * 0.5))
+        cell = clipToTopEnvelope(cell, topPts)
+        if (cell.length >= 3) {
+          const along = cell.map(([u, v]) => dx * u + dy * v)
+          if (Math.max(...along) - Math.min(...along) >= 6.5) {
+            applyCell(bay, cell, filletR)
+          }
         }
       }
-      relaxed.push(seeds[i])
-    }
-    seeds = relaxed
+    } else if (style === 'truss') {
+      const rib = opt.ribWidth ?? 3.0
+      const filletR = opt.filletRadius ?? 3.0
+      const pitch = opt.cellSize ?? Math.max(12, Math.min(20, avgH * 0.92))
+      const nTris = Math.max(2, Math.round(bayLen / (pitch * 0.85)))
+      const step = bayLen / nTris
+      for (let i = 0; i < nTris; i++) {
+        const u0 = uMin + i * step
+        const u1 = uMin + (i + 1) * step
+        const uMid = (u0 + u1) * 0.5
+        const uPrev = i === 0 ? u0 : uMin + (i - 0.5) * step
+        const uNext = i === nTris - 1 ? u1 : uMin + (i + 1.5) * step
+        const tri: Pt2[] = i % 2 === 0
+          ? [[uPrev, bottomRail], [uNext, bottomRail], [uMid, usableTop(uMid)]]
+          : [[uPrev, usableTop(uPrev)], [uMid, bottomRail], [uNext, usableTop(uNext)]]
+        let cell = clipHalfPlane(cleanConvexPoly(tri), -1, 0, -uMin)
+        cell = clipHalfPlane(cell, 1, 0, uMax)
+        cell = clipHalfPlane(cell, 0, -1, -bottomRail)
+        cell = clipToTopEnvelope(cell, topPts)
+        cell = insetConvexPoly(cell, rib * 0.5)
+        applyCell(bay, cell, filletR)
+      }
+    } else if (style === 'arches') {
+      const pillar = opt.ribWidth ?? 3.6
+      const maxWin = opt.cellSize ?? 16.5
+      const nWins = Math.max(1, Math.round(bayLen / maxWin))
+      const segW = bayLen / nWins
+      for (let i = 0; i < nWins; i++) {
+        const a = uMin + i * segW + (i === 0 ? 0.4 : pillar * 0.5)
+        const b = uMin + (i + 1) * segW - (i === nWins - 1 ? 0.4 : pillar * 0.5)
+        if (b - a < 6.0) continue
+        let cell: Pt2[] = [[a, bottomRail], [b, bottomRail], [b, hMax], [a, hMax]]
+        cell = clipToTopEnvelope(cell, topPts)
+        applyCell(bay, cell, opt.filletRadius ?? Math.min(4.8, (b - a) * 0.36))
+      }
+    } else if (style === 'slots') {
+      const pillar = opt.ribWidth ?? 3.8
+      const maxWin = opt.cellSize ?? 16.5
+      const slotH = opt.slotWidth ?? 4.6
+      const gapH = 3.2
+      const nWins = Math.max(1, Math.round(bayLen / maxWin))
+      const segW = bayLen / nWins
+      const nBands = avgH >= 15.5 ? 2 : 1
+      for (let i = 0; i < nWins; i++) {
+        const a = uMin + i * segW + (i === 0 ? 0.5 : pillar * 0.5)
+        const b = uMin + (i + 1) * segW - (i === nWins - 1 ? 0.5 : pillar * 0.5)
+        if (b - a < 7.0) continue
+        const hLow = Math.min(usableTop(a), usableTop((a + b) * 0.5), usableTop(b))
+        const span = hLow - bottomRail
+        if (span < slotH + 1.0) continue
+        const bands = nBands === 2 && span >= slotH * 2 + gapH + 1.0
+          ? [
+            [
+              bottomRail + (span - (slotH * 2 + gapH)) * 0.5,
+              bottomRail + (span - (slotH * 2 + gapH)) * 0.5 + slotH,
+            ],
+            [
+              bottomRail + (span - (slotH * 2 + gapH)) * 0.5 + slotH + gapH,
+              bottomRail + (span - (slotH * 2 + gapH)) * 0.5 + slotH * 2 + gapH,
+            ],
+          ]
+          : [[bottomRail + (span - slotH) * 0.5, bottomRail + (span + slotH) * 0.5]]
+        for (const [v0, v1] of bands) {
+          applyCell(bay, [[a, v0], [b, v0], [b, v1], [a, v1]], opt.filletRadius ?? slotH * 0.48)
+        }
+      }
+    } else if (style === 'voronoi') {
+      const cellSize = opt.cellSize ?? 11.5
+      const ribWidth = opt.ribWidth ?? 2.4
+      const filletRadius = opt.filletRadius ?? 2.6
+      const nRows = avgH >= 14.0 ? 2 : 1
+      const cols = Math.max(1, Math.round(bayLen / cellSize))
+      const du = bayLen / cols
 
-    // Build and subtract 3D rounded organic cutter solid for each cell
-    for (let i = 0; i < seeds.length; i++) {
-      const cell = computeWallCell(i, seeds, true)
-      if (cell.length < 3) continue
-      const { area, centroid } = polyAreaAndCentroid(cell)
-      if (area < 12 || minInradius(cell) < 1.45) continue
+      let seeds: Pt2[] = []
+      if (nRows === 2) {
+        for (let col = 0; col < cols; col++) {
+          const u = Math.max(uMin + 2.0, Math.min(uMax - 2.0, uMin + (col + 0.5) * du + (rng() - 0.5) * du * 0.34))
+          const hTop = usableTop(u)
+          const hSpan = hTop - bottomRail
+          if (hSpan < 4.5) continue
+          const frac = 0.27 + (rng() - 0.5) * 0.14
+          seeds.push([u, Math.max(bottomRail + 1.8, Math.min(hTop - 1.8, bottomRail + frac * hSpan))])
+        }
+        for (let col = 0; col <= cols; col++) {
+          const rawU = col === 0
+            ? uMin + Math.min(3.0, du * 0.22)
+            : col === cols
+            ? uMax - Math.min(3.0, du * 0.22)
+            : uMin + col * du
+          const u = Math.max(uMin + 1.8, Math.min(uMax - 1.8, rawU + (rng() - 0.5) * du * 0.28))
+          const hTop = usableTop(u)
+          const hSpan = hTop - bottomRail
+          if (hSpan < 4.5) continue
+          const frac = 0.74 + (rng() - 0.5) * 0.14
+          seeds.push([u, Math.max(bottomRail + 1.8, Math.min(hTop - 1.8, bottomRail + frac * hSpan))])
+        }
+      } else {
+        for (let col = 0; col < cols; col++) {
+          const u = Math.max(uMin + 1.8, Math.min(uMax - 1.8, uMin + (col + 0.5) * du + (rng() - 0.5) * du * 0.32))
+          const hTop = usableTop(u)
+          const hSpan = hTop - bottomRail
+          if (hSpan < 4.5) continue
+          const frac = (col % 2 === 0 ? 0.34 : 0.66) + (rng() - 0.5) * 0.1
+          seeds.push([u, Math.max(bottomRail + 1.8, Math.min(hTop - 1.8, bottomRail + frac * hSpan))])
+        }
+      }
+      if (seeds.length === 0) continue
 
-      const uc = centroid[0]
-      const smp = sampleAtS(bay, uc)
+      const computeWallCell = (idx: number, pts: Pt2[], applyInset: boolean): Pt2[] => {
+        const [su, sv] = pts[idx]
+        let poly: Pt2[] = [[uMin, bottomRail], [uMax, bottomRail], [uMax, hMax], [uMin, hMax]]
+        for (let j = 0; j < pts.length; j++) {
+          if (j === idx) continue
+          const [ou, ov] = pts[j]
+          const dx = ou - su
+          const dy = ov - sv
+          const dist = Math.hypot(dx, dy)
+          if (dist < 1e-4) continue
+          const nx = dx / dist
+          const ny = dy / dist
+          const d = nx * ((su + ou) * 0.5) + ny * ((sv + ov) * 0.5) - (applyInset ? ribWidth * 0.5 : 0)
+          poly = clipHalfPlane(poly, nx, ny, d)
+          if (poly.length < 3) return []
+        }
+        return clipToTopEnvelope(poly, topPts)
+      }
 
-      // Final 3D safety guard against screw bosses and USB connector
-      if (screws.some(sc => Math.hypot(smp.pm.x - sc.x, smp.pm.y - sc.y) < 7.0)) continue
-      if (conn && Math.hypot(smp.pm.x - conn.x, smp.pm.y - conn.y) < 11.2) continue
+      const relaxed: Pt2[] = []
+      for (let i = 0; i < seeds.length; i++) {
+        const cell = computeWallCell(i, seeds, false)
+        const { area, centroid } = polyAreaAndCentroid(cell)
+        const cand: Pt2 = [
+          seeds[i][0] + 0.55 * (centroid[0] - seeds[i][0]),
+          seeds[i][1] + 0.55 * (centroid[1] - seeds[i][1]),
+        ]
+        if (area > 12 && cand[0] > uMin + 0.8 && cand[0] < uMax - 0.8) {
+          const hTop = usableTop(cand[0])
+          if (cand[1] > bottomRail + 0.8 && cand[1] < hTop - 0.8) {
+            relaxed.push(cand)
+            continue
+          }
+        }
+        relaxed.push(seeds[i])
+      }
+      seeds = relaxed
 
-      // Local frame: zDir = outward normal N, yDir = up (worldZ), xDir = up x N
-      const zDir = smp.normal
-      const xDir = new Vector().crossVectors(up, zDir).normalize()
-      const sign = xDir.dot(smp.tangent) >= 0 ? 1 : -1
-
-      const localPoly = cleanConvexPoly(
-        cell.map(([u, v]) => [(u - uc) * sign, v] as Pt2),
-        0.3,
-      )
-      const solid = roundedOrganicCellSolid(localPoly, filletRadius, punchDepth)
-      if (!solid) continue
-
-      // Place local origin at bottomZ on the wall mid-surface, shifted inward by punchInside along -N
-      const origin = smp.pm
-        .clone()
-        .addScaledVector(up, bottomZ - smp.pm.dot(up))
-        .addScaledVector(zDir, -punchInside)
-      const trsf = new Trsf().coordSystemChange(origin, xDir, zDir)
-
-      try {
-        result = result.cut(trsf.transform(solid)) as Solid
-      } catch (e) {
-        console.warn('Skipping wall cutout cell:', e)
+      for (let i = 0; i < seeds.length; i++) {
+        applyCell(bay, computeWallCell(i, seeds, true), filletRadius, 12, 1.45)
       }
     }
   }

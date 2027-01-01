@@ -35,13 +35,12 @@ const options = {
     side: { divisor: 3, concavity: 2.3 },
   },
   wallCutout: {
-    type: 'voronoi',
-    cellSize: 11.5,
-    ribWidth: 2.4,
-    topRail: 1.5,
-    bottomRail: 2.6,
-    filletRadius: 2.6,
-    seed: 7,
+    type: 'louvers',
+    slotWidth: 4.2,
+    ribWidth: 3.2,
+    angle: 45,
+    topRail: 1.6,
+    bottomRail: 2.8,
   },
 }
 

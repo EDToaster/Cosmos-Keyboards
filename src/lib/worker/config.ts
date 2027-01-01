@@ -152,20 +152,24 @@ export interface SpecificCuttleform<S> {
       seed?: number
     }
   }
-  /** Organic skeleton cutouts carved into the vertical outer walls of the main body. */
+  /** Support-free cutouts carved into the vertical outer walls of the main body. */
   wallCutout?: {
-    type: 'voronoi'
-    /** Target spacing between organic wall cutout centers in mm (default 11.5). */
+    type: 'louvers' | 'truss' | 'arches' | 'slots' | 'voronoi'
+    /** Target spacing between wall cutout centers/segments in mm (style-dependent default). */
     cellSize?: number
-    /** Structural rib width between wall openings in mm (default 2.4). */
+    /** Slot/channel width in mm for 'louvers' (default 4.2) or 'slots' (default 4.6). */
+    slotWidth?: number
+    /** Slant angle in degrees for 'louvers' (default 45). */
+    angle?: number
+    /** Structural rib/pillar width between wall openings in mm (default 3.2 for louvers, 2.4 for voronoi). */
     ribWidth?: number
-    /** Solid rim below the rounded top curve in mm (default 1.5). */
+    /** Solid rim below the rounded top curve in mm (default 1.6). */
     topRail?: number
-    /** Solid bottom rim above the base plate seam in mm (default 2.6). */
+    /** Solid bottom rim above the base plate seam in mm (default 2.8). */
     bottomRail?: number
-    /** Organic corner fillet radius inside each wall opening in mm (default 2.6). */
+    /** Organic corner fillet radius inside each wall opening in mm (style-dependent default). */
     filletRadius?: number
-    /** Deterministic seed for organic wall cell layout (default 7). */
+    /** Deterministic seed for 'voronoi' wall cell layout (default 7). */
     seed?: number
   }
   shell: S

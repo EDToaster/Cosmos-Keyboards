@@ -12,7 +12,7 @@ Custom 3x6+3 split keyboard modeled in Cosmos Expert Mode (requires the `pro-fea
 - Trackball sensor: Circular 32 mm [AliExpress PMW3610 module](https://www.aliexpress.com/item/1005006913778101.html) (`AliExpress (ZMK)`, 26.45 mm M2 heat-set inserts)
 - Fasteners: M3 heat-set inserts (`clearScrews: true`), 2.0 mm structural-truss bottom plate (`plate.cutout.type = 'truss'`, also supports `'voronoi'`)
 - Feet: 5 recessed rubber-foot pockets per half (11.3 mm dia x 2.0 mm deep for 11 mm feet) with localized +0.8 mm internal boss pads so keyboard height stays unchanged
-- Side walls: Organic staggered Voronoi wall cutouts (`wallCutout.type = 'voronoi'`) preserving solid top/bottom rails, M3 screw pillars, and USB-C bays
+- Side walls: 45 deg aero louver gill cutouts (`wallCutout.type = 'louvers'`, also supports `'truss'`, `'arches'`, `'slots'`, and `'voronoi'`) preserving solid top/bottom rails, corner pillars, M3 screw bosses, and USB-C bays
 
 ## Key Dimensions (Desk at Z = 0)
 
