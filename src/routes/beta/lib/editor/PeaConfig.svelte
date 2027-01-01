@@ -53,7 +53,11 @@
     keyboardName: $modelName,
     folderName: $modelName.toLowerCase().replace(/[^0-9a-z_/]/g, ''),
     peripherals: mapObjNotNull(config, (c) => ({
-      pmw3610: c.keys.some((k) => k.type == 'trackball' && k.variant.sensor == 'Skree (ZMK)'),
+      pmw3610: c.keys.some(
+        (k) =>
+          k.type == 'trackball' &&
+          (k.variant.sensor == 'Skree (ZMK)' || k.variant.sensor == 'AliExpress (ZMK)')
+      ),
       cirque: c.keys.some((k) => k.type == 'trackpad-cirque'),
       encoder: !!encoderKeys(c).length,
     })),

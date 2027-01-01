@@ -19,6 +19,11 @@ const SKREE610_SENSOR_HOLE_Y = 8.75
 const SKREE610_SENSOR_INSERT_DIAMETER = SCREWS.M3.mounting['screw insert'].diameter - 0.8
 const SKREE610_SENSOR_INSERT_HEIGHT = BKB_SENSOR_INSERT_HEIGHT
 
+const ALIEXPRESS3610_PCB_DIAMETER = 32 // Outer diameter of circular AliExpress PMW3610-Module (20240425) PCB
+const ALIEXPRESS3610_SENSOR_HOLE_SPACING = 26.45 // Distance between the two inline M2 mounting holes along the sensor axis
+const ALIEXPRESS3610_SENSOR_INSERT_DIAMETER = 3.2 // For M2 heat-set inserts (3.2-3.5mm OD)
+const ALIEXPRESS3610_SENSOR_INSERT_HEIGHT = 5.5
+
 const DEFAULT_OPTS = {
   /** Trackball diameter */
   diameter: 34,
@@ -31,7 +36,7 @@ const DEFAULT_OPTS = {
   /** How much material to add for sensor alignment */
   sensorAlignHeight: 1,
 
-  sensor: 'Joe (QMK)' as 'Joe (QMK)' | 'Bastardkb' | 'Skree (ZMK)',
+  sensor: 'Joe (QMK)' as 'Joe (QMK)' | 'Bastardkb' | 'Skree (ZMK)' | 'AliExpress (ZMK)',
   bearings: 'Ball' as 'Roller' | 'Ball' | 'BTU (9mm)' | 'BTU (7.5mm)',
 
   /** Angle from horizontal at which bearings are placed (~phi in polar coordinates) */
@@ -138,6 +143,7 @@ export function trackballSocket(opt: Partial<TrackballOptions>): Solid {
   if (opts.sensor == 'Joe (QMK)') socket = addJoesSensor(socket, opts)
   if (opts.sensor == 'Bastardkb') socket = addBkbSensor(socket, opts)
   if (opts.sensor == 'Skree (ZMK)') socket = addSkree610Sensor(socket, opts)
+  if (opts.sensor == 'AliExpress (ZMK)') socket = addAliexpress3610Sensor(socket, opts)
   socket = cutoutPMW(socket, opts)
 
   if (opts.bearings == 'Roller') socket = addRollerBearings(socket, opts)
@@ -285,6 +291,8 @@ function cutoutPMW(socket: Solid, opts: TrackballOptions) {
   if (sensorAlignHeight) {
     const lensCutout = opts.sensor == 'Skree (ZMK)'
       ? drawRoundedRectangle(7.6 * 2, 8.3, 1.2) // PMW3610 with LM18-LSI SFF lens
+      : opts.sensor == 'AliExpress (ZMK)'
+      ? drawRoundedRectangle(9.4 * 2, 8.6, 1.2) // PMW3610 LM18-LSI lens (symmetric clearance around hole-centered optical origin)
       : drawRoundedRectangle(10.97 * 2, 19, 7.05) // PMW3360 and PMW3389
 
     const alignment = lensCutout.offset(TOLERANCE)
@@ -400,4 +408,36 @@ function addSkree610Sensor(socket: Solid, opts: TrackballOptions) {
     .cut(new Trsf().translate(SKREE610_SENSOR_HOLE_X, -SKREE610_SENSOR_HOLE_Y, 0).transform(hole))
     .cut(new Trsf().translate(-SKREE610_SENSOR_HOLE_X, SKREE610_SENSOR_HOLE_Y, 0).transform(hole))
     .cut(new Trsf().translate(-SKREE610_SENSOR_HOLE_X, -SKREE610_SENSOR_HOLE_Y, 0).transform(hole))
+}
+
+/** Add sensor mount for the circular AliExpress PMW3610-Module (20240425) breakout PCB. */
+function addAliexpress3610Sensor(socket: Solid, opts: TrackballOptions) {
+  const { outerR, sensorY, outerArcEndX, outerArcEndY } = trackballGeometry(opts)
+  const { sensorAlignHeight } = opts
+
+  const socketOuter = draw()
+    .hLineTo(outerR)
+    .ellipseTo([outerArcEndX, outerArcEndY], outerR, outerR)
+    .hLineTo(0)
+    .close()
+    .sketchOnPlane('XZ')
+    .revolve() as Solid
+
+  // Post with M2 heat-set insert hole for the circular AliExpress PMW3610 PCB
+  const insertHolderRadius = ALIEXPRESS3610_SENSOR_INSERT_DIAMETER / 2 + 1.8
+  const cylinder = draw().line(insertHolderRadius, sensorY)
+    .vLineTo(sensorY - PMW_LENS_HEIGHT).hLineTo(0).close()
+    .sketchOnPlane('XZ').revolve() as Solid
+
+  let bottom = drawCircle(ALIEXPRESS3610_PCB_DIAMETER / 2).sketchOnPlane('XY').extrude(sensorY - sensorAlignHeight + 0.1) as Solid
+  const hole = drawCircle(ALIEXPRESS3610_SENSOR_INSERT_DIAMETER / 2)
+    .sketchOnPlane('XY', sensorY - PMW_LENS_HEIGHT).extrude(ALIEXPRESS3610_SENSOR_INSERT_HEIGHT) as Solid
+
+  bottom = bottom.fuse(new Trsf().translate(ALIEXPRESS3610_SENSOR_HOLE_SPACING / 2, 0, 0).transform(cylinder))
+  bottom = bottom.fuse(new Trsf().translate(-ALIEXPRESS3610_SENSOR_HOLE_SPACING / 2, 0, 0).transform(cylinder))
+  bottom = bottom.cut(socketOuter)
+
+  return socket.fuse(bottom)
+    .cut(new Trsf().translate(ALIEXPRESS3610_SENSOR_HOLE_SPACING / 2, 0, 0).transform(hole))
+    .cut(new Trsf().translate(-ALIEXPRESS3610_SENSOR_HOLE_SPACING / 2, 0, 0).transform(hole))
 }

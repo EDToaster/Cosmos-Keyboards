@@ -590,8 +590,8 @@ export const PART_INFO: Record<CuttleKey['type'], PartInfo> = {
     }),
     partBottom: (v: Variant) => {
       // box = pcb then chip
-      const pcbWidth = { 'Joe (QMK)': 28.5, 'Skree (ZMK)': 32 }[v.sensor as TrackballVariant['sensor']]
-      const pcbHeight = { 'Joe (QMK)': 21.3, 'Skree (ZMK)': 24 }[v.sensor as TrackballVariant['sensor']]
+      const pcbWidth = { 'Joe (QMK)': 28.5, 'Skree (ZMK)': 32, 'AliExpress (ZMK)': 32 }[v.sensor as TrackballVariant['sensor']]
+      const pcbHeight = { 'Joe (QMK)': 21.3, 'Skree (ZMK)': 24, 'AliExpress (ZMK)': 32 }[v.sensor as TrackballVariant['sensor']]
 
       const bottom = parseFloat(v.size) / 2 + 11.5
       return [box(pcbWidth, pcbHeight, bottom), box(16, 11, bottom + 2.5)]
@@ -599,12 +599,12 @@ export const PART_INFO: Record<CuttleKey['type'], PartInfo> = {
     variants: {
       size: ['25mm', '34mm', '40mm', '43mm', '44mm', '45mm', '46mm', '50mm', '52.5mm', '55mm', '57.15mm'], // add new variants in numerical order
       bearings: ['Roller', 'Ball', 'BTU (7.5mm)', 'BTU (9mm)'],
-      sensor: ['Joe (QMK)', 'Skree (ZMK)'],
+      sensor: ['Joe (QMK)', 'Skree (ZMK)', 'AliExpress (ZMK)'],
     },
     encodeVariant: (variant: Variant) => { // add new variants to the end
       const size = ['34mm', '25mm', '55mm', '43mm', '46mm', '45mm', '40mm', '44mm', '50mm', '52.5mm', '57.15mm'].indexOf(variant.size)
       const bearings = ['Roller', 'Ball', 'BTU (7.5mm)', 'BTU (9mm)'].indexOf(variant.bearings)
-      const sensor = ['Joe (QMK)', 'Skree (ZMK)'].indexOf(variant.sensor)
+      const sensor = ['Joe (QMK)', 'Skree (ZMK)', 'AliExpress (ZMK)'].indexOf(variant.sensor)
       return (size & 7) + (bearings << 3) + (sensor << 6) + ((size >> 3) << 8)
     },
     decodeVariant: (variant: number) => {
@@ -614,7 +614,7 @@ export const PART_INFO: Record<CuttleKey['type'], PartInfo> = {
       return {
         size: ['34mm', '25mm', '55mm', '43mm', '46mm', '45mm', '40mm', '44mm', '50mm', '52.5mm', '57.15mm'][size] || '34mm',
         bearings: ['Roller', 'Ball', 'BTU (7.5mm)', 'BTU (9mm)'][bearings] || 'Roller',
-        sensor: ['Joe (QMK)', 'Skree (ZMK)'][sensor] || 'Joe (QMK)',
+        sensor: ['Joe (QMK)', 'Skree (ZMK)', 'AliExpress (ZMK)'][sensor] || 'Joe (QMK)',
       }
     },
     extraBomItems(v: Variant) {
@@ -622,6 +622,7 @@ export const PART_INFO: Record<CuttleKey['type'], PartInfo> = {
       const btuInfo = 'Use <a class="underline" href="https://www.aliexpress.us/item/3256805224793948.html">these BTUs from AliExpress</a>'
       const joeInfo = 'Supports <a class="underline" href="https://www.tindie.com/products/citizenjoe/pmw3389-motion-sensor/">these PCBs</a> from Tindie'
       const skreeInfo = 'Supports <a class="underline" href="https://skree.us/products/zmk-compatible-pmw3610-board">these PCBs</a> from Skree'
+      const aliexpressInfo = 'Supports <a class="underline" href="https://www.aliexpress.com/item/1005006913778101.html">this circular PMW3610 PCB</a> from AliExpress (M2 heat-set inserts)'
       const items: Record<string, BomItem> = {}
       if (variant.bearings == 'Roller') {
         items['trackball-dowel'] = { item: '3 x 8 mm Dowel Pin', icon: 'trackball', count: 3 }
@@ -637,12 +638,14 @@ export const PART_INFO: Record<CuttleKey['type'], PartInfo> = {
         items['trackball-sensor'] = { item: 'PMW3360 or PMW3389 Sensor', icon: 'trackball', info: joeInfo, count: 1 }
       } else if (variant.sensor == 'Skree (ZMK)') {
         items['trackball-sensor'] = { item: 'PMW3610 Sensor', icon: 'trackball', info: skreeInfo, count: 1 }
+      } else if (variant.sensor == 'AliExpress (ZMK)') {
+        items['trackball-sensor'] = { item: 'PMW3610 Sensor', icon: 'trackball', info: aliexpressInfo, count: 1 }
       }
       return items
     },
     numPins(v: Variant) {
       const variant = v as TrackballVariant
-      if (variant.sensor == 'Skree (ZMK)') return { spi: 'output-only', gpio: 1 } // SPI + Motion trigger
+      if (variant.sensor == 'Skree (ZMK)' || variant.sensor == 'AliExpress (ZMK)') return { spi: 'output-only', gpio: 1 } // SPI + Motion trigger
       return { spi: 'bidirectional' }
     },
     icon: 'trackball',
