@@ -589,9 +589,13 @@ export const PART_INFO: Record<CuttleKey['type'], PartInfo> = {
       sides: 20,
     }),
     partBottom: (v: Variant) => {
-      // box = pcb then chip
-      const pcbWidth = { 'Joe (QMK)': 28.5, 'Skree (ZMK)': 32, 'AliExpress (ZMK)': 32 }[v.sensor as TrackballVariant['sensor']]
-      const pcbHeight = { 'Joe (QMK)': 21.3, 'Skree (ZMK)': 24, 'AliExpress (ZMK)': 32 }[v.sensor as TrackballVariant['sensor']]
+      // box/circle = pcb then chip/solder clearance
+      if (v.sensor === 'AliExpress (ZMK)') {
+        const pcbBack = parseFloat(v.size) / 2 + 11.2 // 4mm shroud + radius + 2.2mm gap + 3.4mm lens + 1.6mm PCB
+        return [circle(32, pcbBack), box(16, 11, pcbBack + 1.5)]
+      }
+      const pcbWidth = { 'Joe (QMK)': 28.5, 'Skree (ZMK)': 32 }[v.sensor as 'Joe (QMK)' | 'Skree (ZMK)']
+      const pcbHeight = { 'Joe (QMK)': 21.3, 'Skree (ZMK)': 24 }[v.sensor as 'Joe (QMK)' | 'Skree (ZMK)']
 
       const bottom = parseFloat(v.size) / 2 + 11.5
       return [box(pcbWidth, pcbHeight, bottom), box(16, 11, bottom + 2.5)]
@@ -899,6 +903,14 @@ export type PartInfo = (PartInfoNonVariant | PartInfoVariant) & {
 
 function box(width: number, length: number, depth: number): [number, number, number][] {
   return [[-width / 2, -length / 2, -depth], [width / 2, -length / 2, -depth], [width / 2, length / 2, -depth], [-width / 2, length / 2, -depth]]
+}
+
+function circle(diameter: number, depth: number, sides = 16): [number, number, number][] {
+  const r = diameter / 2
+  return Array.from({ length: sides }, (_, i) => {
+    const a = (i / sides) * Math.PI * 2
+    return [Math.cos(a) * r, Math.sin(a) * r, -depth]
+  })
 }
 
 export function variantURL(key: CuttleKey) {
