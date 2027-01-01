@@ -34,6 +34,15 @@ const options = {
     top: { horizontal: 0.25, vertical: 0.67 },
     side: { divisor: 3, concavity: 2.3 },
   },
+  wallCutout: {
+    type: 'voronoi',
+    cellSize: 11.5,
+    ribWidth: 2.4,
+    topRail: 1.5,
+    bottomRail: 2.6,
+    filletRadius: 2.6,
+    seed: 7,
+  },
 }
 
 // Finger column definitions: [colIndex, colCurvature, dy, dz, leftLabels, rightLabels, home]
@@ -124,15 +133,35 @@ function makeThumbs(side, withTrackball) {
   return keys
 }
 
+const plateCutout = {
+  type: 'truss',
+  cellSize: 44,
+  ribWidth: 3.8,
+  rimWidth: 5.5,
+  filletRadius: 6.5,
+}
+
 export default {
   left: {
     ...options,
     microcontroller: 'seeed-studio-xiao-nrf52840',
+    plate: {
+      footIndices: [22, 4, 7, 9, 16],
+      footDiameter: 11,
+      footHeight: 2,
+      cutout: plateCutout,
+    },
     keys: mirror([...makeFingers('left'), ...makeThumbs('left', false)], false),
   },
   right: {
     ...options,
     microcontroller: 'nrfmicro-or-nicenano',
+    plate: {
+      footIndices: [33, 2, 8, 12, 18],
+      footDiameter: 11,
+      footHeight: 2,
+      cutout: plateCutout,
+    },
     keys: [...makeFingers('right'), ...makeThumbs('right', true)],
   },
 }

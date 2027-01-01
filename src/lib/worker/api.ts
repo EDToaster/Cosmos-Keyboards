@@ -10,6 +10,7 @@ import wasmUrl from '$assets/replicad_single.wasm?url'
 // import wasmUrl from 'opencascade/dist/opencascade.full.wasm?url';
 import { combinedKeyHoleMesh, keyHoleMeshes } from '$lib/loaders/sockets'
 import { ensureDeps, hasPro } from '@pro'
+import { processWalls } from '@pro/art'
 import { makeStiltsWalls, makeStiltsWallsQuick } from '@pro/stiltsModel'
 import { wristRest } from '@pro/wristRest'
 import type { BufferAttribute, BufferGeometry, Mesh } from 'three'
@@ -186,6 +187,9 @@ export async function* generate(config: Cuttleform, geo: Geometry, stitchWalls: 
     // connector = makeConnector(config, config.connector, connOrigin)
     walls = cutWithConnector(config, walls, connOrigin)
   }
+  if (config.wallCutout) {
+    walls = processWalls(config, geo, walls)
+  }
   console.timeEnd('Creating connector')
   console.time('Creating screw inserts')
   yield { progress: 6 / STEPS, task: 'Creating Screw Inserts' }
@@ -289,6 +293,9 @@ export async function cutWall(config: Cuttleform) {
     : makeWalls(config, geo.allWallCriticalPoints(), geo.worldZ, geo.bottomZ).toSolid(false, false)
   if (geo.connectorOrigin) {
     walls = cutWithConnector(config, walls, geo.connectorOrigin)
+  }
+  if (config.wallCutout) {
+    walls = processWalls(config, geo, walls)
   }
   const result = meshWithVolumeAndSupport(walls, geo.bottomZ)
   // walls.delete()

@@ -18,6 +18,7 @@ import { boardHolder, cutWithConnector, makePlate, makerScrewInserts, makeWalls,
 import { Assembly } from '../../src/lib/worker/modeling/assembly'
 import { blobSTL, combine } from '../../src/lib/worker/modeling/index'
 import Trsf from '../../src/lib/worker/modeling/transformation'
+import { processWalls } from '../../src/lib/worker/pro-patch/art'
 import { setup } from '../../src/model_gen/node-model'
 import { trackballSocket } from '../../src/model_gen/parametric/trackball-gen'
 
@@ -48,6 +49,7 @@ function buildHalfCase(conf: Cuttleform, flip: boolean): Assembly {
   const assembly = new Assembly()
   let walls = makeWalls(conf, geo.allWallCriticalPoints(), geo.worldZ, geo.bottomZ).toSolid(true, false)
   if (geo.connectorOrigin) walls = cutWithConnector(conf, walls, geo.connectorOrigin)
+  if (conf.wallCutout) walls = processWalls(conf, geo, walls)
   const web = webSolid(conf, geo).toSolid(true, true)
   const flipper = flip ? new Trsf().scaleIsDangerous(-1, 1, 1) : new Trsf()
   const holes = buildKeyHoles(conf, geo.keyHolesTrsfs.map(t => t.multiply(flipper)))

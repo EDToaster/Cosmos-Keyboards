@@ -135,6 +135,38 @@ export interface SpecificCuttleform<S> {
     footIndices: number[]
     footDiameter: number
     footHeight: number
+    /** Organic / filament-saving structural cutouts through the bottom plate. */
+    cutout?: {
+      type: 'truss' | 'voronoi'
+      /** Target spacing between cells (voronoi) or perimeter truss nodes (truss) in mm. */
+      cellSize?: number
+      /** Structural rib width between cutouts in mm (default 3.8 for truss, 3.2 for voronoi). */
+      ribWidth?: number
+      /** Solid perimeter rim margin inward from outer plate edge in mm (default 5.5). */
+      rimWidth?: number
+      /** Organic corner fillet radius inside each opening in mm (default 6.0 for truss, 3.2 for voronoi). */
+      filletRadius?: number
+      /** Number of interior structural hub junctions for 'truss' mode (auto-computed if omitted). */
+      hubs?: number
+      /** Deterministic seed for cell layout (default 42). */
+      seed?: number
+    }
+  }
+  /** Organic skeleton cutouts carved into the vertical outer walls of the main body. */
+  wallCutout?: {
+    type: 'voronoi'
+    /** Target spacing between organic wall cutout centers in mm (default 11.5). */
+    cellSize?: number
+    /** Structural rib width between wall openings in mm (default 2.4). */
+    ribWidth?: number
+    /** Solid rim below the rounded top curve in mm (default 1.5). */
+    topRail?: number
+    /** Solid bottom rim above the base plate seam in mm (default 2.6). */
+    bottomRail?: number
+    /** Organic corner fillet radius inside each wall opening in mm (default 2.6). */
+    filletRadius?: number
+    /** Deterministic seed for organic wall cell layout (default 7). */
+    seed?: number
   }
   shell: S
 }
