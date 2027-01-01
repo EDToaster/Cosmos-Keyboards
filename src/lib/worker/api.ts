@@ -9,13 +9,12 @@ import wasmUrl from '$assets/replicad_single.wasm?url'
 // import loadOC from 'opencascade/dist/opencascade.full';
 // import wasmUrl from 'opencascade/dist/opencascade.full.wasm?url';
 import { combinedKeyHoleMesh, keyHoleMeshes } from '$lib/loaders/sockets'
-import { ensureDeps } from '@pro'
+import { ensureDeps, hasPro } from '@pro'
 import { makeStiltsWalls, makeStiltsWallsQuick } from '@pro/stiltsModel'
 import { wristRest } from '@pro/wristRest'
 import type { BufferAttribute, BufferGeometry, Mesh } from 'three'
-import { getUser } from '../../routes/beta/lib/login'
 import { ITriangle, TriType } from '../loaders/simplekeys'
-import { type ConfError, type ConfErrors, isPro, keycapIntersections, partIntersections, socketIntersections } from './check'
+import { type ConfError, type ConfErrors, keycapIntersections, partIntersections, socketIntersections } from './check'
 import { type Cuttleform, type CuttleKey, type Geometry, type KeyboardSide, newGeometry } from './config'
 import { boardHolder, cutWithConnector, keyHoles, makePlate, makePlateMesh, makerScrewInserts, makeWalls, type ScrewInsertTypes, webSolid } from './model'
 import { Assembly } from './modeling/assembly'
@@ -142,9 +141,6 @@ export async function generateQuick(config: Cuttleform, withSupports: boolean) {
 
 export async function* generate(config: Cuttleform, geo: Geometry, stitchWalls: boolean, flip: boolean): ProgressGenerator<{ assembly: Assembly }> {
   const STEPS = 6
-  if (isPro(config) && !(await getUser('?download')).sponsor) {
-    throw new Error('No pro account')
-  }
   await ensureOC()
   await ensureDeps()
   const assembly = new Assembly()
@@ -362,7 +358,7 @@ export async function* getSTEP(conf: Cuttleform, flip: boolean, stitchWalls: boo
     assembly.add('Microcontroller Holder', boardHolder(conf, geometry))
   }
 
-  if (conf.wristRestRight && (await getUser()).sponsor) {
+  if (conf.wristRestRight && hasPro) {
     yield { progress: 0.9, task: 'Generating Wrist Rest' }
     assembly.add('Wrist Rest', wristRest(conf, geometry, flip ? 'wristRestLeft' : 'wristRestRight'))
   }

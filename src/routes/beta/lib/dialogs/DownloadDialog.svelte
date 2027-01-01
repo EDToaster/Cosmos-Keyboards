@@ -212,7 +212,7 @@
 <Dialog on:close>
   <span slot="title">Download Your Model</span>
   <div slot="content" class="text-center">
-    {#if Object.values(config).some(isPro) && !($user.success && $user.sponsor)}
+    {#if !hasPro && Object.values(config).some(isPro) && !($user.success && $user.sponsor)}
       <p class="mb-2">
         You're using some <span class="text-teal-500 dark:text-teal-400 font-bold">PRO</span> features in
         this model.
@@ -351,25 +351,18 @@
         {#if hasPro}
           <div class="break-inside-avoid">
             <h3 class="mb-2 mt-4 text-lg semibold text-black dark:text-white">Wrist Rest</h3>
-            {#if $user.success && $user.sponsor}
-              {#if Object.values(config).some((c) => c.wristRestRight)}
-                <div class="inline-flex items-center gap-2 flex-wrap justify-center">
-                  {#each configKeys as kbd}
-                    <button
-                      class="button flex items-center gap-2"
-                      on:click={() => downloadSTL('wristrest', kbd)}
-                      ><Icon path={iconPath(kbd)} />{kbdName(kbd)}</button
-                    >
-                  {/each}
-                </div>
-              {:else}
-                None configured
-              {/if}
+            {#if Object.values(config).some((c) => c.wristRestRight)}
+              <div class="inline-flex items-center gap-2 flex-wrap justify-center">
+                {#each configKeys as kbd}
+                  <button
+                    class="button flex items-center gap-2"
+                    on:click={() => downloadSTL('wristrest', kbd)}
+                    ><Icon path={iconPath(kbd)} />{kbdName(kbd)}</button
+                  >
+                {/each}
+              </div>
             {:else}
-              <p class="mb-2">
-                You need a <span class="text-teal-500 dark:text-teal-400 font-bold">PRO</span> account to
-                download wrist rests.
-              </p>
+              None configured
             {/if}
           </div>
         {/if}
@@ -391,18 +384,11 @@
           </button>
         {/each}
       </div>
-      {#if hasPro}
-        {#if !($user.success && $user.sponsor)}
-          <p class="mt-2">
-            A <span class="text-teal-500 dark:text-teal-400 font-bold">PRO</span> account will add wrist rests
-            will to this file.
-          </p>
-        {:else if !Object.values(config).some((c) => c.wristRestRight)}
-          <p class="mt-2">
-            Wrist rests will not be added to this assembly. Check "Show Wrists" rests in basic/advanced
-            view to enable them or add them to your expert mode configuration.
-          </p>
-        {/if}
+      {#if hasPro && !Object.values(config).some((c) => c.wristRestRight)}
+        <p class="mt-2">
+          Wrist rests will not be added to this assembly. Check "Show Wrists" rests in basic/advanced
+          view to enable them or add them to your expert mode configuration.
+        </p>
       {/if}
       {#if showAllFormats}
         <h2 class="mb-2 mt-8 text-xl text-teal-500 dark:text-teal-300 font-semibold">

@@ -129,3 +129,22 @@ describe('Wall is a consistently-wound manifold', () => {
     expect(findNonManifold(walls.allFaces)).toBeNull()
   })
 })
+
+describe('Pro rounded walls and webs are consistently-wound manifolds', () => {
+  const ROUNDED_MODES = [
+    { name: 'rounded top', rounded: { top: { horizontal: 0.25, vertical: 0.67 } } },
+    { name: 'rounded side', rounded: { side: { divisor: 3, concavity: 1.5 } } },
+    { name: 'rounded top + side', rounded: { top: { horizontal: 0.25, vertical: 0.67 }, side: { divisor: 3, concavity: 1.5 } } },
+  ]
+
+  for (const mode of ROUNDED_MODES) {
+    test.each(TEST_URLS)(`${mode.name} for url %s`, (url) => {
+      const config = { ...fromCosmosConfig(decodeConfigIdk(url)).right!, rounded: mode.rounded }
+      const geo = newGeometry(config)
+      const web = webSolid(config, geo)
+      const walls = makeWalls(config, geo.allWallCriticalPoints(), geo.worldZ, geo.bottomZ)
+      expect(findNonManifold(web.allFaces)).toBeNull()
+      expect(findNonManifold(walls.allFaces)).toBeNull()
+    })
+  }
+})

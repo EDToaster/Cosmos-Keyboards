@@ -620,7 +620,7 @@
   >
     Docs & FAQ
   </a>
-  {#if flags.login && hasPro}
+  {#if flags.login && !hasPro}
     <Login bind:dialogOpen={proOpen} />
   {/if}
 </header>
@@ -1053,7 +1053,7 @@
           </div>
         </div>
 
-        {#if flags.assembly && hasPro}
+        {#if flags.assembly && hasPro && SORTED_VENDORS.length > 0}
           <button
             class="relative bg-teal-500/10 hover:bg-teal-500/30 rounded mt-8 px-4 py-2 ml--2 text-start"
             class:hover:animate-wiggle={$assemblyIsNew}
